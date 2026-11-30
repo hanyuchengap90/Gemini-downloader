@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini 图片助手（批量下载 / 批量生成）",
+  "version": "0.2.0",
+  "description": "在 Gemini 对话中批量下载图片到指定文件夹，并按提示词列表批量生成图片。",
+  "permissions": ["downloads", "storage", "sidePanel", "tabs", "scripting"],
+  "host_permissions": ["https://gemini.google.com/*"],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": {
+    "default_title": "Gemini 图片助手",
+    "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["page-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

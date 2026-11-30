@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Gemini 图片助手</title>
+<style>
+  :root {
+    --bg: #fff; --fg: #1f1f1f; --muted: #666; --line: #e3e3e3; --card: #f6f7f9;
+    --accent: #1a73e8; --accent-fg: #fff; --danger: #d93025; --ok: #188038;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1e1f20; --fg: #e8eaed; --muted: #9aa0a6; --line: #3c4043; --card: #282a2c; --accent: #8ab4f8; --accent-fg: #202124; --danger: #f28b82; --ok: #81c995; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  header .status { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .status b { color: var(--fg); font-weight: 600; }
+  nav { display: flex; border-bottom: 1px solid var(--line); }
+  nav button { flex: 1; border: 0; background: none; color: var(--muted); padding: 9px 0; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  section { display: none; padding: 12px; }
+  section.on { display: block; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  .col { margin: 10px 0; }
+  .col > label.t { display: block; font-weight: 600; margin-bottom: 4px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  input[type=text], input[type=number], textarea, select {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit;
+  }
+  input[type=number] { width: 80px; }
+  textarea { min-height: 160px; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  button.btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); padding: 6px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+  button.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  button.btn.danger { color: var(--danger); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 46vh; overflow: auto; padding: 2px; }
+  .cell { position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: var(--card); cursor: pointer; aspect-ratio: 1; }
+  .cell.sel { border-color: var(--accent); }
+  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cell .no { position: absolute; left: 3px; top: 3px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; padding: 0 4px; border-radius: 3px; }
+  .cell .ck { position: absolute; right: 4px; top: 4px; }
+  .cell .done { position: absolute; right: 3px; bottom: 3px; font-size: 11px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.6); color: #fff; }
+  progress { width: 100%; height: 8px; }
+  .log { background: var(--card); border-radius: 6px; padding: 6px 8px; font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .log .err { color: var(--danger); } .log .ok { color: var(--ok); }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0; }
+  legend { font-weight: 600; padding: 0 4px; }
+  label.r { display: flex; gap: 6px; align-items: center; margin: 4px 0; cursor: pointer; }
+  code { background: var(--card); padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="status" id="status">检测中…</div>
+</header>
+<nav>
+  <button data-tab="dl" class="on">批量下载</button>
+  <button data-tab="gen">批量生成</button>
+  <button data-tab="set">设置</button>
+</nav>
+
+<!-- 批量下载 -->
+<section id="tab-dl" class="on">
+  <div class="row">
+    <button class="btn primary" id="scanBtn">扫描当前对话</button>
+    <label class="r"><input type="checkbox" id="loadHistory" checked>先加载完整历史</label>
+  </div>
+  <div id="scanInfo" class="hint"></div>
+  <div class="row" id="selTools" hidden>
+    <button class="btn" id="selAll">全选</button>
+    <button class="btn" id="selNone">全不选</button>
+    <button class="btn" id="selInv">反选</button>
+    <input type="text" id="selRange" placeholder="按序号选，如 1-10,15,20-" style="flex:1;min-width:120px">
+  </div>
+  <div class="grid" id="grid"></div>
+
+  <fieldset>
+    <legend>下载方式</legend>
+    <label class="r"><input type="radio" name="dlMode" value="native" checked>完整尺寸（调用 Gemini 自带"下载完整尺寸"，较慢，画质最好）</label>
+    <label class="r"><input type="radio" name="dlMode" value="canvas">页面分辨率（直接导出页面上显示的图，快）</label>
+  </fieldset>
+  <div class="row">
+    <button class="btn primary" id="dlBtn" disabled>下载选中</button>
+    <button class="btn danger" id="dlStop" hidden>停止</button>
+  </div>
+  <progress id="dlProg" value="0" max="1" hidden></progress>
+  <div class="log" id="dlLog" hidden></div>
+</section>
+
+<!-- 批量生成 -->
+<section id="tab-gen">
+  <fieldset>
+    <legend>在哪个对话里生成</legend>
+    <label class="r"><input type="radio" name="target" value="current" checked>当前对话</label>
+    <label class="r"><input type="radio" name="target" value="new">新开一个对话（全部提示词都发在里面）</label>
+    <label class="r"><input type="radio" name="target" value="each">每条提示词各开一个新对话（互不干扰）</label>
+    <label class="r"><input type="radio" name="target" value="url">指定对话：</label>
+    <input type="text" id="targetUrl" placeholder="https://gemini.google.com/app/xxxxxxxx">
+  </fieldset>
+
+  <div class="col">
+    <label class="t">提示词</label>
+    <textarea id="prompts" placeholder="每行一条提示词；多行提示词请把分隔方式改成「空行分隔」"></textarea>
+    <div class="row">
+      <label class="r"><input type="radio" name="split" value="line" checked>每行一条</label>
+      <label class="r"><input type="radio" name="split" value="blank">空行分隔</label>
+      <span class="hint" id="promptCount"></span>
+    </div>
+  </div>
+  <div class="col">
+    <label class="t">统一前缀（可选）</label>
+    <input type="text" id="prefix" placeholder="如：请直接生成一张图片，不要只输出提示词：">
+  </div>
+  <div class="row">
+    <span>每条重复</span><input type="number" id="repeat" value="1" min="1" max="50"><span>次</span>
+  </div>
+  <div class="row">
+    <span>每条间隔</span><input type="number" id="gap" value="8" min="0" max="600"><span>秒</span>
+    <span>单条超时</span><input type="number" id="timeout" value="300" min="30" max="1800"><span>秒</span>
+  </div>
+  <label class="r"><input type="checkbox" id="autoDl" checked>每条生成完自动下载该条的图片（按「批量下载」里选的方式）</label>
+  <label class="r"><input type="checkbox" id="stopOnFail">某条失败就停止（默认跳过继续）</label>
+  <div class="row">
+    <button class="btn primary" id="genBtn">开始批量生成</button>
+    <button class="btn danger" id="genStop" hidden>停止</button>
+  </div>
+  <progress id="genProg" value="0" max="1" hidden></progress>
+  <div class="log" id="genLog" hidden></div>
+</section>
+
+<!-- 设置 -->
+<section id="tab-set">
+  <div class="col">
+    <label class="t">保存位置（Chrome 下载目录下的子文件夹）</label>
+    <input type="text" id="subfolder" placeholder="Gemini">
+    <div class="hint">可多级，如 <code>Gemini/客户A</code>。想存到其他磁盘：Chrome 设置 → 下载内容 → 位置，改成目标目录（或在下载目录里建一个指向目标目录的快捷链接/软链接）。</div>
+  </div>
+  <label class="r"><input type="checkbox" id="byTitle" checked>按对话标题再建一层文件夹</label>
+  <div class="col">
+    <label class="t">文件名模板</label>
+    <input type="text" id="nameTpl" placeholder="{n}_{prompt}">
+    <div class="hint">可用：<code>{n}</code> 序号 · <code>{turn}</code> 第几轮 · <code>{prompt}</code> 提示词前 30 字 · <code>{title}</code> 对话标题 · <code>{date}</code> · <code>{time}</code></div>
+  </div>
+  <div class="row">
+    <span>页面分辨率模式格式</span>
+    <select id="fmt" style="width:auto"><option value="png">PNG（无损）</option><option value="jpg">JPG</option><option value="webp">WEBP</option></select>
+  </div>
+  <label class="r"><input type="checkbox" id="fallback" checked>完整尺寸下载失败时，自动改用页面分辨率</label>
+  <p class="hint">如果 Chrome 开着「下载前询问每个文件的保存位置」，完整尺寸模式每张图都会弹窗，建议关掉。</p>
+  <p class="hint" id="saved"></p>
+</section>
+
+<script src="sidepanel.js"></script>
+</body>
+</html>
